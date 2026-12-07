@@ -1,9 +1,9 @@
-"""Example: read the FIRA-Vision CORRIDA stream on an ESP32-S3."""
+"""Example: read the TechLens CORRIDA stream on an ESP32-S3."""
 
-from fira_vision import FiraVision
+from techlens import TechLens
 
 # Camera IO35/TX -> ESP32-S3 GPIO18/RX; connect GND between boards.
-camera = FiraVision(rx=18)
+camera = TechLens(rx=18)
 
 while True:
     data = camera.read(timeout_ms=1000)

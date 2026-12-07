@@ -1,16 +1,16 @@
-# Tutorial: FIRA-Vision com MicroPython
+# Tutorial: TechLens com MicroPython
 
-Este tutorial ensina a receber no ESP32-S3 os dados que o modo **CORRIDA** calcula na HUSKYLENS. O processamento de imagem continua em C, dentro do K210 da câmera. A biblioteca `fira_vision.py` recebe os quadros binários pela UART e os transforma em objetos Python fáceis de usar.
+Este tutorial ensina a receber no ESP32-S3 os dados que o modo **CORRIDA** calcula na HUSKYLENS. O processamento de imagem continua em C, dentro do K210 da câmera. A biblioteca `techlens.py` recebe os quadros binários pela UART e os transforma em objetos Python fáceis de usar.
 
-Ela não envia vídeo nem pixels, não executa OpenCV e não controla o algoritmo da câmera. A câmera precisa estar usando um firmware FIRA-Vision com o modo CORRIDA e transmissão UART contínua.
+Ela não envia vídeo nem pixels, não executa OpenCV e não controla o algoritmo da câmera. A câmera precisa estar usando um firmware TechLens com o modo CORRIDA e transmissão UART contínua.
 
-> **Atenção:** instalar MicroPython no ESP32-S3 substitui o firmware Arduino atual. A página web Wi-Fi do FIRA-Vision deixará de funcionar nesse ESP32 até ser recriada em MicroPython.
+> **Atenção:** instalar MicroPython no ESP32-S3 substitui o firmware Arduino atual. A página web Wi-Fi do TechLens deixará de funcionar nesse ESP32 até ser recriada em MicroPython.
 
 ## 1. Como os dados chegam
 
 A HUSKYLENS captura a imagem, encontra as linhas e estima a trajetória em C. Depois transmite um quadro binário a cada captura, a **115200 baud, 8N1**. O ESP32-S3 só precisa receber e interpretar esses quadros; não envia consultas à câmera.
 
-O fluxo é diferente do protocolo de comandos do firmware original documentado no projeto [Huskylens-micropython](https://github.com/mosanielbr-hub/Huskylens-micropython). Esta biblioteca é específica para o protocolo de telemetria do FIRA-Vision.
+O fluxo é diferente do protocolo de comandos do firmware original documentado no projeto [Huskylens-micropython](https://github.com/mosanielbr-hub/Huskylens-micropython). Esta biblioteca é específica para o protocolo de telemetria do TechLens.
 
 ## 2. Ligação elétrica
 
@@ -24,21 +24,21 @@ Os sinais UART são de 3,3 V. Use GND comum. IO34 da câmera e GPIO17 do ESP32 f
 ## 3. Preparar o ESP32-S3
 
 1. Grave uma build MicroPython compatível com a sua placa ESP32-S3.
-2. Copie `fira_vision.py` para `/lib/` no sistema de arquivos do ESP32, usando Thonny ou `mpremote`.
+2. Copie `techlens.py` para `/lib/` no sistema de arquivos do ESP32, usando Thonny ou `mpremote`.
 3. Reinicie o ESP32 e abra o REPL/terminal serial.
 4. Ligue a UART da câmera ao ESP32 conforme a tabela acima e abra o modo CORRIDA.
 
-Se já tiver um objeto `machine.UART` configurado, pode passá-lo diretamente para a biblioteca em vez de deixar `FiraVision` criar a UART.
+Se já tiver um objeto `machine.UART` configurado, pode passá-lo diretamente para a biblioteca em vez de deixar `TechLens` criar a UART.
 
 ## 4. Primeiro programa
 
 Salve este programa como `main.py` no ESP32:
 
 ```python
-from fira_vision import FiraVision
+from techlens import TechLens
 
 # UART2, 115200 baud, 8N1, GPIO18 como RX.
-camera = FiraVision(rx=18)
+camera = TechLens(rx=18)
 
 while True:
     dados = camera.read(timeout_ms=1000)
@@ -82,12 +82,12 @@ Este exemplo apenas produz texto. A biblioteca não aciona motores; conecte `com
 
 ## 6. Referência das funções
 
-### `FiraVision(...)`
+### `TechLens(...)`
 
 Cria o receptor UART.
 
 ```python
-camera = FiraVision(uart=None, rx=18, tx=None, uart_id=2,
+camera = TechLens(uart=None, rx=18, tx=None, uart_id=2,
                     baudrate=115200, timeout=0)
 ```
 
@@ -98,7 +98,7 @@ camera = FiraVision(uart=None, rx=18, tx=None, uart_id=2,
 - `baudrate`: velocidade serial; deve corresponder à câmera e por padrão é `115200`.
 - `timeout`: timeout da UART em milissegundos; padrão `0`.
 
-Se `machine.UART` não existir (por exemplo, ao importar no computador), a inicialização gera `FiraVisionError`.
+Se `machine.UART` não existir (por exemplo, ao importar no computador), a inicialização gera `TechLensError`.
 
 ### `camera.poll()`
 
@@ -134,13 +134,13 @@ if dados is not None and camera.is_fresh(300):
 
 Retorna `True` se o último quadro foi recebido há no máximo `max_age_ms` milissegundos. Retorna `False` antes de chegar o primeiro quadro.
 
-### `FiraVision.crc16(data, start=0, end=None)`
+### `TechLens.crc16(data, start=0, end=None)`
 
 Calcula o CRC-16/CCITT-FALSE usado para detectar quadros UART corrompidos. É uma função de baixo nível para diagnóstico e inspeção de protocolo; normalmente você não precisa chamá-la.
 
 Os métodos `_u16()`, `_i16()` e `_u32()` convertem inteiros little-endian do pacote. `_decode(frame)` valida e converte um quadro binário em dicionário. São auxiliares internos chamados pelo receptor; o sublinhado indica que não fazem parte da API estável para programas de usuário.
 
-### `FiraVisionError`
+### `TechLensError`
 
 Exceção da biblioteca para erros de configuração, como tentar criar o receptor fora do MicroPython sem passar um objeto UART. Erros elétricos ou de UART também podem ser reportados pelo próprio driver `machine.UART` da placa.
 
@@ -198,11 +198,11 @@ print("bytes UART:", camera.bytes_received)
 print("quadro recente:", camera.is_fresh())
 ```
 
-Se `bytes_received` ficar em zero, confira TX da câmera → RX do ESP32, GND comum e o modo CORRIDA. Se os bytes aumentarem, mas `frames_received` não, confira baudrate e se a câmera está usando firmware FIRA-Vision com o protocolo de transmissão.
+Se `bytes_received` ficar em zero, confira TX da câmera → RX do ESP32, GND comum e o modo CORRIDA. Se os bytes aumentarem, mas `frames_received` não, confira baudrate e se a câmera está usando firmware TechLens com o protocolo de transmissão.
 
 ## 10. Constantes do protocolo
 
-Os parâmetros de enquadramento ficam disponíveis na classe `FiraVision`: `BAUDRATE` (115200), `HEADER` (`b"HK"`), `VERSION` (1), `OP_RESULT` (`0x82`), `SOURCE_CORRIDA` (6), `MAX_ITEMS` (8), `FRAME_TIMEOUT_MS` (250) e `STATE_NAMES` (mapa de códigos para nomes).
+Os parâmetros de enquadramento ficam disponíveis na classe `TechLens`: `BAUDRATE` (115200), `HEADER` (`b"HK"`), `VERSION` (1), `OP_RESULT` (`0x82`), `SOURCE_CORRIDA` (6), `MAX_ITEMS` (8), `FRAME_TIMEOUT_MS` (250) e `STATE_NAMES` (mapa de códigos para nomes).
 
 Não é necessário alterar essas constantes para o uso normal. Elas documentam o contrato entre o firmware C da câmera e o decodificador MicroPython.
 
@@ -210,4 +210,4 @@ Não é necessário alterar essas constantes para o uso normal. Elas documentam 
 
 Veja [`example_corrida.py`](example_corrida.py) para um loop completo com leitura, estados e decisão demonstrativa. O exemplo não comanda motores.
 
-Esta versão só recebe e decodifica dados. Não troca algoritmo da câmera, não envia comandos, não lê microSD e não transmite imagens. A integração foi conferida contra o protocolo binário do firmware FIRA-Vision; ainda é necessário validar o módulo executando em um ESP32-S3 com MicroPython.
+Esta versão só recebe e decodifica dados. Não troca algoritmo da câmera, não envia comandos, não lê microSD e não transmite imagens. A integração foi conferida contra o protocolo binário do firmware TechLens; ainda é necessário validar o módulo executando em um ESP32-S3 com MicroPython.
