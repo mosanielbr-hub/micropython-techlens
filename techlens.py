@@ -33,12 +33,21 @@ class TechLens:
         6: "right_only",
     }
 
-    def __init__(self, uart=None, *, rx=18, tx=None, uart_id=2,
-                 baudrate=BAUDRATE, timeout=0):
+    def __init__(
+        self,
+        uart=None,
+        *,
+        rx=18,
+        tx=-1,
+        uart_id=2,
+        baudrate=BAUDRATE,
+        timeout=0
+    ):
         """Create a receiver.
 
-        Pass an existing ``machine.UART`` or let the class create one.
-        Defaults match TechLens ESP32-S3 wiring: camera IO35/TX -> GPIO18/RX.
+        Pass an existing machine.UART or let the class create one.
+        Defaults match TechLens ESP32-S3 wiring:
+        camera IO35/TX -> GPIO18/RX.
         TX is unused because the camera streams without requests.
         """
         if uart is None:
@@ -46,8 +55,18 @@ class TechLens:
                 from machine import UART
             except ImportError as exc:
                 raise TechLensError("machine.UART is unavailable") from exc
-            uart = UART(uart_id, baudrate=baudrate, bits=8, parity=None,
-                        stop=1, rx=rx, tx=tx, timeout=timeout)
+
+            uart = UART(
+                uart_id,
+                baudrate=baudrate,
+                bits=8,
+                parity=None,
+                stop=1,
+                rx=rx,
+                tx=tx,
+                timeout=timeout
+            )
+
         self.uart = uart
         self._buffer = bytearray()
         self.frames_received = 0
@@ -66,35 +85,60 @@ class TechLens:
 
     @staticmethod
     def _u32(data, offset):
-        return (data[offset] | (data[offset + 1] << 8) |
-                (data[offset + 2] << 16) | (data[offset + 3] << 24))
+        return (
+            data[offset]
+            | (data[offset + 1] << 8)
+            | (data[offset + 2] << 16)
+            | (data[offset + 3] << 24)
+        )
 
     @staticmethod
     def crc16(data, start=0, end=None):
-        """CRC-16/CCITT-FALSE used by the TechLens UART framing."""
+        """CRC-16/CCITT-FALSE used by TechLens UART framing."""
         if end is None:
             end = len(data)
+
         crc = 0xFFFF
+
         for index in range(start, end):
             crc ^= data[index] << 8
+
             for _ in range(8):
-                crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 \
-                    else (crc << 1) & 0xFFFF
+                if crc & 0x8000:
+                    crc = ((crc << 1) ^ 0x1021) & 0xFFFF
+                else:
+                    crc = (crc << 1) & 0xFFFF
+
         return crc
 
     def _decode(self, frame):
-        if len(frame) < 20 or frame[2] != self.VERSION or frame[3] != self.OP_RESULT:
+        if (
+            len(frame) < 20
+            or frame[2] != self.VERSION
+            or frame[3] != self.OP_RESULT
+        ):
             return None
+
         payload_size = self._u16(frame, 6)
-        if payload_size < 10 or payload_size > 160 or len(frame) != 10 + payload_size:
+
+        if payload_size < 10 or payload_size > 160:
             return None
-        if self._u16(frame, 8 + payload_size) != self.crc16(frame, 2, 8 + payload_size):
+
+        if len(frame) != 10 + payload_size:
+            return None
+
+        expected_crc = self._u16(frame, 8 + payload_size)
+        calculated_crc = self.crc16(frame, 2, 8 + payload_size)
+
+        if expected_crc != calculated_crc:
             return None
 
         payload = frame[8:8 + payload_size]
         count = payload[5]
+
         if payload[4] != self.SOURCE_CORRIDA or count > self.MAX_ITEMS:
             return None
+
         if payload_size != 10 + count * 16:
             return None
 
@@ -113,10 +157,12 @@ class TechLens:
             "state_name": self.STATE_NAMES[0],
             "trajectory": [None, None, None, None],
         }
+
         for item_index in range(count):
             offset = 10 + item_index * 16
             item_id = self._u16(payload, offset + 2)
             x = self._u16(payload, offset + 4)
+
             if item_id == 1:
                 result["left_x"] = x
             elif item_id == 2:
@@ -126,70 +172,107 @@ class TechLens:
             elif item_id == 4:
                 result["center_x"] = x
                 result["state"] = payload[offset + 1]
-                result["state_name"] = self.STATE_NAMES.get(result["state"], "unknown")
-                result["confidence"] = self._u16(payload, offset + 12) // 10
-                result["curvature"] = self._i16(payload, offset + 14)
+                result["state_name"] = self.STATE_NAMES.get(
+                    result["state"], "unknown"
+                )
+                result["confidence"] = (
+                    self._u16(payload, offset + 12) // 10
+                )
+                result["curvature"] = self._i16(
+                    payload, offset + 14
+                )
             elif 5 <= item_id <= 8:
                 result["trajectory"][item_id - 5] = x
+
         return result
 
     def poll(self):
-        """Read available bytes; return one decoded frame or ``None``."""
+        """Read available bytes; return one decoded frame or None."""
         waiting = self.uart.any()
+
         if waiting:
             chunk = self.uart.read(waiting)
+
             if chunk:
                 self.bytes_received += len(chunk)
                 self._buffer.extend(chunk)
 
         while len(self._buffer) >= 2:
             start = self._buffer.find(self.HEADER)
+
             if start < 0:
                 keep = 1 if self._buffer[-1] == ord("H") else 0
-                if len(self._buffer) > keep:
-                    del self._buffer[:len(self._buffer) - keep]
+
+                if keep:
+                    self._buffer = bytearray(self._buffer[-1:])
+                else:
+                    self._buffer = bytearray()
+
                 break
-            if start:
-                del self._buffer[:start]
+
+            if start > 0:
+                self._buffer = bytearray(self._buffer[start:])
+
             if len(self._buffer) < 8:
                 break
+
             payload_size = self._u16(self._buffer, 6)
+
             if payload_size < 10 or payload_size > 160:
-                del self._buffer[0]
+                self._buffer = bytearray(self._buffer[1:])
                 self.invalid_frames += 1
                 continue
+
             frame_size = 10 + payload_size
+
             if len(self._buffer) < frame_size:
                 break
+
             packet = bytes(self._buffer[:frame_size])
-            del self._buffer[:frame_size]
+            self._buffer = bytearray(self._buffer[frame_size:])
+
             result = self._decode(packet)
+
             if result is None:
                 self.invalid_frames += 1
                 continue
+
             self.frames_received += 1
             result["received_ms"] = time.ticks_ms()
             self.last_frame = result
+
             return result
+
         return None
 
     def read(self, timeout_ms=0):
-        """Wait up to ``timeout_ms`` and return a frame, or ``None``."""
+        """Wait up to timeout_ms and return a frame, or None."""
         if timeout_ms <= 0:
             return self.poll()
+
         start = time.ticks_ms()
+
         while time.ticks_diff(time.ticks_ms(), start) < timeout_ms:
             result = self.poll()
+
             if result is not None:
                 return result
+
             time.sleep_ms(1)
+
         return None
 
     def is_fresh(self, max_age_ms=1000):
         """Whether the most recently decoded result is still recent."""
         if self.last_frame is None:
             return False
-        return time.ticks_diff(time.ticks_ms(), self.last_frame["received_ms"]) <= max_age_ms
+
+        return (
+            time.ticks_diff(
+                time.ticks_ms(),
+                self.last_frame["received_ms"]
+            ) <= max_age_ms
+        )
 
     def get_data(self, timeout_ms=0):
         """Return the next frame, or the latest decoded frame if none arrived."""
