@@ -4,10 +4,7 @@ The HUSKYLENS runs the vision code in C and streams binary result frames.
 This module only parses those results on the ESP32; it does not process images.
 """
 
-try:
-    import time
-except ImportError:  # allows protocol inspection under CPython too
-    import time
+import time
 
 
 class TechLensError(Exception):
@@ -47,14 +44,16 @@ class TechLens:
 
         Pass an existing machine.UART or let the class create one.
         Defaults match TechLens ESP32-S3 wiring:
-        camera IO35/TX -> GPIO18/RX.
-        TX is unused because the camera streams without requests.
+        HUSKYLENS IO35/TX -> ESP32-S3 GPIO18/RX.
         """
+
         if uart is None:
             try:
                 from machine import UART
             except ImportError as exc:
-                raise TechLensError("machine.UART is unavailable") from exc
+                raise TechLensError(
+                    "machine.UART is unavailable"
+                ) from exc
 
             uart = UART(
                 uart_id,
@@ -95,6 +94,7 @@ class TechLens:
     @staticmethod
     def crc16(data, start=0, end=None):
         """CRC-16/CCITT-FALSE used by TechLens UART framing."""
+
         if end is None:
             end = len(data)
 
@@ -136,7 +136,10 @@ class TechLens:
         payload = frame[8:8 + payload_size]
         count = payload[5]
 
-        if payload[4] != self.SOURCE_CORRIDA or count > self.MAX_ITEMS:
+        if payload[4] != self.SOURCE_CORRIDA:
+            return None
+
+        if count > self.MAX_ITEMS:
             return None
 
         if payload_size != 10 + count * 16:
@@ -160,27 +163,37 @@ class TechLens:
 
         for item_index in range(count):
             offset = 10 + item_index * 16
+
             item_id = self._u16(payload, offset + 2)
             x = self._u16(payload, offset + 4)
 
             if item_id == 1:
                 result["left_x"] = x
+
             elif item_id == 2:
                 result["right_x"] = x
+
             elif item_id == 3:
                 result["dash_x"] = x
+
             elif item_id == 4:
                 result["center_x"] = x
                 result["state"] = payload[offset + 1]
+
                 result["state_name"] = self.STATE_NAMES.get(
-                    result["state"], "unknown"
+                    result["state"],
+                    "unknown"
                 )
+
                 result["confidence"] = (
                     self._u16(payload, offset + 12) // 10
                 )
+
                 result["curvature"] = self._i16(
-                    payload, offset + 14
+                    payload,
+                    offset + 14
                 )
+
             elif 5 <= item_id <= 8:
                 result["trajectory"][item_id - 5] = x
 
@@ -188,6 +201,7 @@ class TechLens:
 
     def poll(self):
         """Read available bytes; return one decoded frame or None."""
+
         waiting = self.uart.any()
 
         if waiting:
@@ -201,7 +215,11 @@ class TechLens:
             start = self._buffer.find(self.HEADER)
 
             if start < 0:
-                keep = 1 if self._buffer[-1] == ord("H") else 0
+                keep = (
+                    1
+                    if self._buffer[-1] == ord("H")
+                    else 0
+                )
 
                 if keep:
                     self._buffer = bytearray(self._buffer[-1:])
@@ -229,7 +247,10 @@ class TechLens:
                 break
 
             packet = bytes(self._buffer[:frame_size])
-            self._buffer = bytearray(self._buffer[frame_size:])
+
+            self._buffer = bytearray(
+                self._buffer[frame_size:]
+            )
 
             result = self._decode(packet)
 
@@ -238,6 +259,7 @@ class TechLens:
                 continue
 
             self.frames_received += 1
+
             result["received_ms"] = time.ticks_ms()
             self.last_frame = result
 
@@ -247,12 +269,17 @@ class TechLens:
 
     def read(self, timeout_ms=0):
         """Wait up to timeout_ms and return a frame, or None."""
+
         if timeout_ms <= 0:
             return self.poll()
 
         start = time.ticks_ms()
 
-        while time.ticks_diff(time.ticks_ms(), start) < timeout_ms:
+        while time.ticks_diff(
+            time.ticks_ms(),
+            start
+        ) < timeout_ms:
+
             result = self.poll()
 
             if result is not None:
@@ -263,7 +290,8 @@ class TechLens:
         return None
 
     def is_fresh(self, max_age_ms=1000):
-        """Whether the most recently decoded result is still recent."""
+        """Check whether the latest decoded result is recent."""
+
         if self.last_frame is None:
             return False
 
@@ -275,11 +303,13 @@ class TechLens:
         )
 
     def get_data(self, timeout_ms=0):
-        """Return the next frame, or the latest decoded frame if none arrived."""
+        """Return the next frame or the latest decoded frame."""
+
         result = self.read(timeout_ms)
+
         return result if result is not None else self.last_frame
 
 
-# Backward-compatible names for scripts written before the TechLens rename.
+# Backward-compatible names.
 FiraVision = TechLens
 FiraVisionError = TechLensError
